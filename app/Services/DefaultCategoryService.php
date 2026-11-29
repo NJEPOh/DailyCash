@@ -71,12 +71,34 @@ class DefaultCategoryService
      */
     public function createForUser(User $user): void
     {
+        $existingKeys = Category::query()
+            ->where('user_id', $user->id)
+            ->get(['name', 'type'])
+            ->mapWithKeys(fn (Category $category): array => [
+                $category->type.'|'.$category->name => true,
+            ]);
+
+        $now = now();
+        $recordsToInsert = [];
+
         foreach (self::definitions() as $definition) {
-            Category::query()->firstOrCreate([
+            $key = $definition['type'].'|'.$definition['name'];
+
+            if ($existingKeys->has($key)) {
+                continue;
+            }
+
+            $recordsToInsert[] = [
                 'user_id' => $user->id,
                 'name' => $definition['name'],
                 'type' => $definition['type'],
-            ]);
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+        }
+
+        if ($recordsToInsert !== []) {
+            Category::query()->insert($recordsToInsert);
         }
     }
 }

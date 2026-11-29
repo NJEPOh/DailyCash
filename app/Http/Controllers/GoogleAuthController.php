@@ -7,6 +7,7 @@ use App\Services\DefaultCategoryService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Laravel\Socialite\Facades\Socialite;
 use Throwable;
 
@@ -64,7 +65,7 @@ class GoogleAuthController extends Controller
             if ($existingByEmail !== null) {
                 $existingByEmail->update([
                     'google_id' => $googleUser->getId(),
-                    'avatar'    => $googleUser->getAvatar(),
+                    'avatar' => $googleUser->getAvatar(),
                     'email_verified_at' => $existingByEmail->email_verified_at ?? now(),
                 ]);
 
@@ -78,11 +79,11 @@ class GoogleAuthController extends Controller
             // Kasus C: Pengguna baru → buat akun dan 17 kategori default dalam satu transaksi
             $newUser = DB::transaction(function () use ($googleUser, $defaultCategoryService): User {
                 $user = User::create([
-                    'name'              => $googleUser->getName(),
-                    'email'             => $googleUser->getEmail(),
-                    'password'          => null,
-                    'google_id'         => $googleUser->getId(),
-                    'avatar'            => $googleUser->getAvatar(),
+                    'name' => $googleUser->getName(),
+                    'email' => $googleUser->getEmail(),
+                    'password' => null,
+                    'google_id' => $googleUser->getId(),
+                    'avatar' => $googleUser->getAvatar(),
                     'email_verified_at' => now(),
                 ]);
 
@@ -97,7 +98,12 @@ class GoogleAuthController extends Controller
                 ->route('dashboard')
                 ->with('success', 'Akun berhasil dibuat! Kategori pemasukan dan pengeluaran awal telah disiapkan untuk Anda.');
 
-        } catch (Throwable) {
+        } catch (Throwable $exception) {
+            Log::error('Gagal memproses akun Google saat callback OAuth.', [
+                'email' => $googleUser->getEmail(),
+                'exception' => $exception,
+            ]);
+
             return redirect()
                 ->route('login')
                 ->with('error', 'Terjadi kesalahan saat memproses akun Google Anda. Silakan coba lagi.');

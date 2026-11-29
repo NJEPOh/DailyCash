@@ -5,7 +5,11 @@ use App\Models\Category;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\DefaultCategoryService;
+use Illuminate\Database\Events\TransactionBeginning;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 
 test('1. pengguna yang belum login diarahkan ke halaman login ketika membuka aplikasi', function () {
     $this->get('/')
@@ -470,6 +474,13 @@ test('15. login, logout, dan membuka dashboard berulang kali tidak menduplikasi 
 });
 
 test('16. kegagalan pembuatan kategori default saat registrasi membatalkan transaksi pembuatan akun (atomic rollback)', function () {
+    Log::shouldReceive('error')
+        ->once()
+        ->withArgs(fn (string $message, array $context): bool => str_contains($message, 'registrasi')
+            && ($context['email'] ?? null) === 'gagal@dailycash.test'
+            && ($context['exception'] ?? null) instanceof RuntimeException
+        );
+
     $this->mock(DefaultCategoryService::class, function ($mock) {
         $mock->shouldReceive('createForUser')
             ->once()
@@ -487,4 +498,25 @@ test('16. kegagalan pembuatan kategori default saat registrasi membatalkan trans
     $response->assertSessionHas('error');
     $this->assertGuest();
     $this->assertDatabaseMissing('users', ['email' => 'gagal@dailycash.test']);
+});
+
+test('17. pembuatan kategori default dalam transaksi tidak membuat nested savepoint dan tetap idempoten', function () {
+    $user = User::factory()->create();
+    Category::factory()->for($user)->income()->create(['name' => 'Gaji']);
+
+    $nestedTransactions = 0;
+
+    DB::transaction(function () use ($user, &$nestedTransactions): void {
+        Event::listen(TransactionBeginning::class, function () use (&$nestedTransactions): void {
+            $nestedTransactions++;
+        });
+
+        app(DefaultCategoryService::class)->createForUser($user);
+        app(DefaultCategoryService::class)->createForUser($user);
+    });
+
+    expect($user->categories()->count())->toBe(17);
+    expect($user->categories()->where('name', 'Gaji')->where('type', 'income')->count())->toBe(1);
+    expect($nestedTransactions)->toBe(0);
+    expect((int) DB::selectOne('PRAGMA temp_store')->temp_store)->toBe(2);
 });

@@ -11,6 +11,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 class AuthController extends Controller
@@ -84,7 +85,12 @@ class AuthController extends Controller
 
                 return $newUser;
             });
-        } catch (Throwable) {
+        } catch (Throwable $exception) {
+            Log::error('Gagal menyiapkan akun dan kategori awal saat registrasi.', [
+                'email' => $validated['email'] ?? null,
+                'exception' => $exception,
+            ]);
+
             return back()
                 ->withInput($request->except(['password', 'password_confirmation']))
                 ->with('error', 'Terjadi kesalahan saat menyiapkan akun dan kategori awal Anda. Silakan coba lagi.');
